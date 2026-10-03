@@ -7,7 +7,7 @@ import type { Sale } from '@/lib/types';
 import { notFound } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Printer, Download, Loader2 } from 'lucide-react';
-import { exportBillToPdf, printBillDocument } from '@/components/sales/bill-layout';
+import { exportBillToPdf, printBillDocument, preloadPdfLibs } from '@/components/sales/bill-layout';
 import { useToast } from '@/hooks/use-toast';
 
 export default function PrintPage({ params }: { params: Promise<{ invoiceId: string }> }) {
@@ -16,6 +16,10 @@ export default function PrintPage({ params }: { params: Promise<{ invoiceId: str
   const { toast } = useToast();
   const [sale, setSale] = useState<Sale | null | undefined>(undefined);
   const [isExporting, setIsExporting] = useState(false);
+
+  useEffect(() => {
+    preloadPdfLibs();
+  }, []);
 
   useEffect(() => {
     const foundSale = sales.find(s => s.id === invoiceId);
@@ -52,9 +56,18 @@ export default function PrintPage({ params }: { params: Promise<{ invoiceId: str
       if (ok) {
         toast({
           title: 'PDF Downloaded',
-          description: `Bill_${cleanBill}.pdf saved successfully`,
+          description: `Bill_${cleanBill}.pdf saved to your Downloads folder`,
+        });
+      } else {
+        toast({
+          variant: 'destructive',
+          title: 'Export Failed',
+          description: 'Could not generate the PDF. Please use Print → Save as PDF.',
         });
       }
+    } catch (e) {
+      console.error('PDF export error:', e);
+      toast({ variant: 'destructive', title: 'Export Error', description: String(e) });
     } finally {
       setIsExporting(false);
     }

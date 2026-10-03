@@ -25,7 +25,9 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { SalesPreview } from '@/components/sales/sales-preview';
-import { exportBillToPdf, printBillDocument } from '@/components/sales/bill-layout';
+import { exportBillToPdf, printBillDocument, preloadPdfLibs } from '@/components/sales/bill-layout';
+
+if (typeof window !== 'undefined') preloadPdfLibs();
 import { Printer, Scan, Loader2, X, FileText, Receipt, ArrowLeftRight, Download } from 'lucide-react';
 import { BarcodeScanner } from '@/components/barcode-scanner/barcode-scanner';
 

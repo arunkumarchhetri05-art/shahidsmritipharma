@@ -279,21 +279,60 @@ export function printBillDocument(elementId: string = 'printable-bill'): boolean
   return true;
 }
 
+/** Force a real file download into the browser's Downloads folder (no in-tab PDF viewer). */
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.rel = 'noopener';
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/** Place a canvas on an A4-landscape page (aspect-fit, centred) and download it. */
+async function saveCanvasAsPdf(canvas: HTMLCanvasElement, filename: string) {
+  const { default: jsPDF } = await import('jspdf');
+  const imgData = canvas.toDataURL('image/jpeg', 0.98);
+  const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  const pdfWidth = 297;
+  const pdfHeight = 210;
+  const margin = 6;
+  const availWidth = pdfWidth - margin * 2;
+  const availHeight = pdfHeight - margin * 2;
+  let imgWidth = availWidth;
+  let imgHeight = (canvas.height * imgWidth) / canvas.width;
+  if (imgHeight > availHeight) {
+    imgHeight = availHeight;
+    imgWidth = (canvas.width * imgHeight) / canvas.height;
+  }
+  pdf.addImage(imgData, 'JPEG', (pdfWidth - imgWidth) / 2, (pdfHeight - imgHeight) / 2, imgWidth, imgHeight);
+  downloadBlob(pdf.output('blob'), filename);
+}
+
+// Preload the PDF libraries so the click → download gap stays short
+export function preloadPdfLibs() {
+  if (typeof window === 'undefined') return;
+  void import('html2canvas');
+  void import('jspdf');
+}
+
 // Client-side export of the bill to an A4 landscape PDF that matches the app preview
 export async function exportBillToPdf(
   elementId: string = 'printable-bill',
   filename: string = 'hospital_bill.pdf'
 ): Promise<boolean> {
+  const el = document.getElementById(elementId);
+  if (!el) {
+    console.error(`Element #${elementId} not found for PDF export`);
+    return false;
+  }
   let stage: HTMLElement | null = null;
   try {
-    const el = document.getElementById(elementId);
-    if (!el) {
-      console.error(`Element #${elementId} not found for PDF export`);
-      return false;
-    }
-
     const { default: html2canvas } = await import('html2canvas');
-    const { default: jsPDF } = await import('jspdf');
 
     const built = createBillStage(el);
     stage = built.stage;
@@ -336,32 +375,24 @@ export async function exportBillToPdf(
       });
     }
 
-    const imgData = canvas.toDataURL('image/jpeg', 0.98);
-
-    // A4 Landscape: 297mm x 210mm
-    const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
-    const pdfWidth = 297;
-    const pdfHeight = 210;
-    const margin = 6;
-    const availWidth = pdfWidth - margin * 2;
-    const availHeight = pdfHeight - margin * 2;
-
-    // Fit inside the page while keeping aspect ratio (never crop the footer)
-    let imgWidth = availWidth;
-    let imgHeight = (canvas.height * imgWidth) / canvas.width;
-    if (imgHeight > availHeight) {
-      imgHeight = availHeight;
-      imgWidth = (canvas.width * imgHeight) / canvas.height;
-    }
-    const xPos = (pdfWidth - imgWidth) / 2;
-    const yPos = (pdfHeight - imgHeight) / 2;
-
-    pdf.addImage(imgData, 'JPEG', xPos, yPos, imgWidth, imgHeight);
-    pdf.save(filename);
+    stage.remove();
+    stage = null;
+    await saveCanvasAsPdf(canvas, filename);
     return true;
   } catch (error) {
-    console.error('Failed to export PDF:', error);
-    return false;
+    console.error('Primary PDF export failed, using live-element fallback:', error);
+    stage?.remove();
+    stage = null;
+    // Last resort: rasterise the live bill exactly as shown on screen
+    try {
+      const { default: html2canvas } = await import('html2canvas');
+      const canvas = await html2canvas(el, { scale: 2, useCORS: true, backgroundColor: '#ffffff', logging: false });
+      await saveCanvasAsPdf(canvas, filename);
+      return true;
+    } catch (fallbackError) {
+      console.error('Failed to export PDF:', fallbackError);
+      return false;
+    }
   } finally {
     stage?.remove();
   }
