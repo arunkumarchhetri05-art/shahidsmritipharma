@@ -20,6 +20,9 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import type { Medicine } from "@/lib/types";
+import { GridCell } from "@/components/opening-stock/grid-cell";
+import { SavedOpeningStockGrid } from "@/components/opening-stock/saved-opening-stock-grid";
+import { Trash2 } from "lucide-react";
 
 const formSchema = z.object({
   id: z.string().optional(),
@@ -55,6 +58,8 @@ export default function OpeningStockPage() {
   const [categories, setCategories] = useState<string[]>([]);
   const [units, setUnits] = useState<string[]>([]);
   const [loadingConfig, setLoadingConfig] = useState(true);
+  const [savedRefreshKey, setSavedRefreshKey] = useState(0);
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [verticalConfig, setVerticalConfig] = useState<VerticalTrackingConfig>({
     requiresBatchTracking: false,
     requiresExpiryTracking: false,
@@ -175,6 +180,32 @@ export default function OpeningStockPage() {
     setItems(items.filter(item => item.id !== id));
   };
 
+  // Excel-style edit of a pending (not yet saved) row
+  const updatePendingItem = (id: string, field: keyof Medicine, raw: string): boolean => {
+    const numeric = field === 'stock' || field === 'price' || field === 'costPrice';
+    const value = numeric ? Number(raw) : raw;
+    if (numeric && (!Number.isFinite(value as number) || (value as number) < 0)) {
+      toast({ variant: 'destructive', title: 'Invalid number', description: 'Enter 0 or a positive number.' });
+      return false;
+    }
+    if (field === 'stock' && !Number.isInteger(value as number)) {
+      toast({ variant: 'destructive', title: 'Invalid quantity', description: 'Stock must be a whole number.' });
+      return false;
+    }
+    if (field === 'name' && !String(value).trim()) return false;
+    setItems(prev => prev.map(it => (it.id === id ? { ...it, [field]: field === 'expiryDate' && !value ? undefined : value } : it)));
+    return true;
+  };
+
+  const pendingTotals = items.reduce(
+    (acc, it) => {
+      acc.qty += Number(it.stock) || 0;
+      acc.cost += (Number(it.stock) || 0) * (Number(it.costPrice) || 0);
+      return acc;
+    },
+    { qty: 0, cost: 0 }
+  );
+
   const handleSaveAll = async () => {
     if (items.length === 0) {
       toast({
@@ -193,10 +224,12 @@ export default function OpeningStockPage() {
       });
 
       if (!response.ok) {
-        throw new Error('Failed to save opening stock');
+        const err = await response.json().catch(() => ({}));
+        throw new Error(err.error || err.message || 'Failed to save opening stock');
       }
 
       setItems([]);
+      setSavedRefreshKey(k => k + 1);
       if (refreshData) {
         await refreshData();
       }
@@ -205,12 +238,12 @@ export default function OpeningStockPage() {
         title: "Opening Stock Saved",
         description: `${items.length} items have been added as opening stock to database and inventory.`,
       });
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error saving opening stock:', error);
       toast({
         variant: "destructive",
         title: "Save Failed",
-        description: "Failed to persist opening stock to database."
+        description: error?.message || "Failed to persist opening stock to database."
       });
     }
   };
@@ -494,100 +527,109 @@ export default function OpeningStockPage() {
         </CardContent>
       </Card>
 
-      {/* Items Preview Table */}
+      {/* Pending Items – Excel-style editable grid (not yet saved) */}
       {items.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{t('new_stock_items')} ({items.length})</CardTitle>
+        <Card className="border-amber-200">
+          <CardHeader className="pb-3">
+            <CardTitle className="flex items-center justify-between">
+              <span>
+                {t('new_stock_items')} ({items.length})
+                <span className="ml-2 text-xs font-normal rounded bg-amber-100 text-amber-800 px-2 py-0.5">Not saved yet — click cells to edit, then Save All</span>
+              </span>
+            </CardTitle>
           </CardHeader>
-          <CardContent>
-            <div className="rounded-md border">
-              <table className="w-full caption-bottom text-sm">
-                <thead className="[&_tr]:border-b">
-                  <tr className="border-b transition-colors hover:bg-muted/50 data-[state=selected]:bg-muted">
-                    <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0">
-                      {t('item_name')}
-                    </th>
-                    <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0">
-                      {t('category')}
-                    </th>
-                    {verticalConfig.requiresBatchTracking && (
-                      <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0">
-                        {t('batch')}
-                      </th>
-                    )}
-                    {verticalConfig.requiresExpiryTracking && (
-                      <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0">
-                        {t('exp_date')}
-                      </th>
-                    )}
-                    <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0">
-                      {t('unit')}
-                    </th>
-                    <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0">
-                      {t('stock')}
-                    </th>
-                    <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0">
-                      Cost ({companyInfo?.currency || 'Rs'})
-                    </th>
-                    <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0">
-                      Selling ({companyInfo?.currency || 'Rs'})
-                    </th>
-                    <th className="h-12 px-4 text-left align-middle font-medium text-muted-foreground [&:has([role=checkbox])]:pr-0">
-                      {t('actions')}
-                    </th>
+          <CardContent className="p-0">
+            <div className="overflow-x-auto border-y">
+              <table className="w-full text-sm border-collapse">
+                <thead className="bg-slate-50">
+                  <tr className="border-b text-[11px] uppercase tracking-wide text-slate-500">
+                    <th className="h-10 px-2 text-left font-semibold min-w-[200px]">{t('item_name')} ✎</th>
+                    <th className="h-10 px-2 text-left font-semibold">{t('category')}</th>
+                    {verticalConfig.requiresBatchTracking && <th className="h-10 px-2 text-left font-semibold w-28">{t('batch')} ✎</th>}
+                    {verticalConfig.requiresExpiryTracking && <th className="h-10 px-2 text-left font-semibold w-36">{t('exp_date')} ✎</th>}
+                    <th className="h-10 px-2 text-left font-semibold">{t('unit')}</th>
+                    <th className="h-10 px-2 text-right font-semibold w-24">{t('stock')} ✎</th>
+                    <th className="h-10 px-2 text-right font-semibold w-28">Cost ✎</th>
+                    <th className="h-10 px-2 text-right font-semibold w-28">Selling ✎</th>
+                    <th className="h-10 px-2 text-right font-semibold w-32">Amount ({companyInfo?.currency || 'Rs'})</th>
+                    <th className="h-10 px-2 w-12" />
                   </tr>
                 </thead>
-                <tbody className="[&_tr:last-child]:border-0">
-                  {items.map((item) => (
-                    <tr key={item.id} className="border-b transition-colors hover:bg-muted/50 data-[state=selected]:bg-muted">
-                      <td className="p-4 align-middle [&:has([role=checkbox])]:pr-0">
-                        <div className="font-medium">{item.name}</div>
-                        {item.nepaliName && <div className="text-sm text-muted-foreground">{item.nepaliName}</div>}
-                        {item.itemCode && <div className="text-xs font-mono text-muted-foreground">SKU: {item.itemCode}</div>}
+                <tbody>
+                  {items.map((item, rowIdx) => (
+                    <tr key={item.id} className="border-b hover:bg-slate-50/70">
+                      <td className="px-2 py-0.5 border-r border-slate-100">
+                        <GridCell grid="pending" row={rowIdx} col={0} value={item.name} ariaLabel="Item name"
+                          className="font-medium" onCommit={(v) => updatePendingItem(item.id, 'name', v)} />
                       </td>
-                      <td className="p-4 align-middle [&:has([role=checkbox])]:pr-0 text-muted-foreground">
-                        {item.category || 'N/A'}
-                      </td>
+                      <td className="px-2 border-r border-slate-100 text-muted-foreground">{item.category || 'N/A'}</td>
                       {verticalConfig.requiresBatchTracking && (
-                        <td className="p-4 align-middle [&:has([role=checkbox])]:pr-0">
-                          {item.batch || 'N/A'}
+                        <td className="px-2 py-0.5 border-r border-slate-100">
+                          <GridCell grid="pending" row={rowIdx} col={1} value={item.batch} ariaLabel="Batch"
+                            onCommit={(v) => updatePendingItem(item.id, 'batch', v)} />
                         </td>
                       )}
                       {verticalConfig.requiresExpiryTracking && (
-                        <td className="p-4 align-middle [&:has([role=checkbox])]:pr-0">
-                          {item.expiryDate ? new Date(item.expiryDate).toLocaleDateString() : 'N/A'}
+                        <td className="px-2 py-0.5 border-r border-slate-100">
+                          <GridCell grid="pending" row={rowIdx} col={2} type="date" value={item.expiryDate} ariaLabel="Expiry date"
+                            onCommit={(v) => updatePendingItem(item.id, 'expiryDate', v)} />
                         </td>
                       )}
-                      <td className="p-4 align-middle [&:has([role=checkbox])]:pr-0 capitalize">
-                        {item.unit || 'N/A'}
+                      <td className="px-2 border-r border-slate-100 capitalize text-muted-foreground">{item.unit || 'N/A'}</td>
+                      <td className="px-2 py-0.5 border-r border-slate-100">
+                        <GridCell grid="pending" row={rowIdx} col={3} type="number" step="1" min={0} align="right"
+                          value={item.stock} className="font-semibold" ariaLabel="Stock"
+                          onCommit={(v) => updatePendingItem(item.id, 'stock', v)} />
                       </td>
-                      <td className="p-4 align-middle [&:has([role=checkbox])]:pr-0 font-semibold">
-                        {item.stock}
+                      <td className="px-2 py-0.5 border-r border-slate-100">
+                        <GridCell grid="pending" row={rowIdx} col={4} type="number" step="0.01" min={0} align="right"
+                          value={item.costPrice ?? 0} format={(v) => Number(v).toFixed(2)} ariaLabel="Cost price"
+                          onCommit={(v) => updatePendingItem(item.id, 'costPrice', v)} />
                       </td>
-                      <td className="p-4 align-middle [&:has([role=checkbox])]:pr-0">
-                        {companyInfo?.currency || 'Rs'} {Number(item.costPrice || 0).toFixed(2)}
+                      <td className="px-2 py-0.5 border-r border-slate-100">
+                        <GridCell grid="pending" row={rowIdx} col={5} type="number" step="0.01" min={0} align="right"
+                          value={item.price} format={(v) => Number(v).toFixed(2)} ariaLabel="Selling price"
+                          onCommit={(v) => updatePendingItem(item.id, 'price', v)} />
                       </td>
-                      <td className="p-4 align-middle [&:has([role=checkbox])]:pr-0 font-medium">
-                        {companyInfo?.currency || 'Rs'} {item.price.toFixed(2)}
+                      <td className="px-2 border-r border-slate-100 text-right tabular-nums font-semibold">
+                        {((Number(item.stock) || 0) * (Number(item.costPrice) || 0)).toFixed(2)}
                       </td>
-                      <td className="p-4 align-middle [&:has([role=checkbox])]:pr-0">
-                        <Button
-                          variant="destructive"
-                          size="sm"
-                          onClick={() => handleRemoveItem(item.id)}
-                        >
-                          Remove
+                      <td className="px-1 text-center">
+                        <Button variant="ghost" size="icon" className="h-8 w-8 text-rose-600 hover:bg-rose-50"
+                          onClick={() => handleRemoveItem(item.id)} aria-label={`Remove ${item.name}`}>
+                          <Trash2 className="h-4 w-4" />
                         </Button>
                       </td>
                     </tr>
                   ))}
                 </tbody>
+                <tfoot className="bg-slate-100/80 font-semibold border-t-2 border-slate-300">
+                  <tr>
+                    <td className="px-2 py-2.5" colSpan={3 + (verticalConfig.requiresBatchTracking ? 1 : 0) + (verticalConfig.requiresExpiryTracking ? 1 : 0)}>Total</td>
+                    <td className="px-2 text-right tabular-nums">{pendingTotals.qty}</td>
+                    <td colSpan={2} />
+                    <td className="px-2 text-right tabular-nums text-emerald-700">{pendingTotals.cost.toFixed(2)}</td>
+                    <td />
+                  </tr>
+                </tfoot>
               </table>
             </div>
           </CardContent>
         </Card>
       )}
+
+      {/* Saved opening stock – live from database, editable like Excel */}
+      <SavedOpeningStockGrid
+        refreshKey={savedRefreshKey}
+        currency={companyInfo?.currency || 'Rs'}
+        showBatch={verticalConfig.requiresBatchTracking}
+        showExpiry={verticalConfig.requiresExpiryTracking}
+        onChanged={() => {
+          // debounce the app-wide refresh so rapid cell edits stay snappy
+          if (refreshTimer.current) clearTimeout(refreshTimer.current);
+          refreshTimer.current = setTimeout(() => refreshData?.(), 1500);
+        }}
+      />
     </div>
   );
 }
