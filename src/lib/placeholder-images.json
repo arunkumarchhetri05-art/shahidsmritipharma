@@ -1,0 +1,10 @@
+{
+  "placeholderImages": [
+    {
+      "id": "logo",
+      "description": "Application logo for MediTrack Run",
+      "imageUrl": "https://images.unsplash.com/photo-1751894051402-7cdb1753a653?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3NDE5ODJ8MHwxfHNlYXJjaHw1fHxtZWRpY2FsJTIwbG9nb3xlbnwwfHx8fDE3NTkwNjM3ODl8MA&ixlib=rb-4.1.0&q=80&w=1080",
+      "imageHint": "medical logo"
+    }
+  ]
+}
