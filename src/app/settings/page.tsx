@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/hooks/use-auth';
 import { useAppData } from '@/hooks/use-app-data';
+import { ResetTransactionsCard } from '@/components/settings/reset-transactions-card';
 
 export default function SettingsHubPage() {
   const { role, hasPermission } = useAuth();
@@ -232,6 +233,9 @@ export default function SettingsHubPage() {
           </Card>
         ))}
       </div>
+
+      {/* Reset Transactions (admin only) */}
+      {hasPermission('production_reset', 'execute') && <ResetTransactionsCard />}
 
       {/* Information Box */}
       <div className="rounded-lg border bg-gradient-to-r from-muted/30 to-muted/10 p-4 flex items-center justify-between text-xs text-muted-foreground">
