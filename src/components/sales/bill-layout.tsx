@@ -86,102 +86,152 @@ export function formatAmountInWords(amount: number): string {
   return result + " Only";
 }
 
-// Helper: apply explicit inline styles to bill DOM clone so it renders correctly
-// regardless of whether Tailwind or any CSS framework is loaded
-function applyBillPrintStyles(root: HTMLElement): void {
-  // ── Logo container: hard-lock to 48×48 ──
-  root.querySelectorAll<HTMLElement>('.h-12, .h-12.w-12, .flex-shrink-0.relative').forEach(el => {
-    if (el.querySelector('img')) {
-      el.style.cssText = 'width:48px!important;height:48px!important;min-width:48px!important;max-width:48px!important;flex-shrink:0!important;overflow:hidden!important;position:relative!important;display:block!important;';
-    }
+// ════════════════════════════════════════════════════════════════════════════
+// PRINT / PDF ENGINE
+// Both outputs are produced from ONE "stage": an off-screen clone of the live
+// bill rendered with the app's own CSS at a fixed A4-landscape width.
+//  • Print: every element of the stage gets its *computed* style inlined, then
+//    the result is written into an isolated iframe → identical to app preview.
+//  • PDF:   the stage is rasterised by html2canvas → identical to app preview.
+// Nothing is restyled by class-name guessing, so no content (footer, Thank You,
+// Signature, PAN, INVOICE …) can be lost or re-arranged.
+// ════════════════════════════════════════════════════════════════════════════
+
+const BILL_STAGE_WIDTH = 1000; // px – two 480px copies + gap fit A4 landscape
+const BILL_COPY_WIDTH = 480;
+
+// CSS properties copied from computed style → inline (print iframe path)
+const INLINE_STYLE_PROPS = [
+  'display', 'position', 'top', 'right', 'bottom', 'left', 'box-sizing',
+  'flex-direction', 'flex-wrap', 'flex-grow', 'flex-shrink', 'flex-basis',
+  'align-items', 'align-self', 'justify-content', 'row-gap', 'column-gap',
+  'width', 'min-width', 'max-width', 'height', 'min-height', 'max-height',
+  'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+  'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+  'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width',
+  'border-top-style', 'border-right-style', 'border-bottom-style', 'border-left-style',
+  'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color',
+  'border-collapse', 'border-spacing', 'table-layout',
+  'font-family', 'font-size', 'font-weight', 'font-style', 'line-height',
+  'letter-spacing', 'text-align', 'text-transform', 'text-decoration-line',
+  'white-space', 'word-break', 'overflow-wrap', 'overflow', 'text-overflow',
+  'vertical-align', 'color', 'background-color', 'object-fit', 'visibility',
+];
+
+/** Build an off-screen clone of the bill laid out at a fixed print width using the app's CSS. */
+function createBillStage(source: HTMLElement): { stage: HTMLElement; root: HTMLElement } {
+  const stage = document.createElement('div');
+  stage.setAttribute('aria-hidden', 'true');
+  stage.style.cssText = `position:absolute;left:-30000px;top:0;width:${BILL_STAGE_WIDTH}px;background:#ffffff;pointer-events:none;`;
+
+  const root = source.cloneNode(true) as HTMLElement;
+  root.removeAttribute('id');
+  root.className = '';
+  root.style.cssText = `display:flex;flex-direction:row;justify-content:center;align-items:stretch;gap:16px;width:${BILL_STAGE_WIDTH}px;padding:8px;box-sizing:border-box;background:#ffffff;`;
+
+  root.querySelectorAll<HTMLElement>('.bill-copy').forEach((card) => {
+    card.style.width = `${BILL_COPY_WIDTH}px`;
+    card.style.maxWidth = `${BILL_COPY_WIDTH}px`;
+    card.style.flex = `0 0 ${BILL_COPY_WIDTH}px`;
+    card.style.boxShadow = 'none';
+    card.style.borderRadius = '0';
   });
 
-  // ── Logo img: hard-lock to 48×48 ──
-  root.querySelectorAll<HTMLImageElement>('img').forEach(img => {
-    img.style.cssText = 'display:block!important;position:static!important;width:48px!important;height:48px!important;max-width:48px!important;max-height:48px!important;object-fit:contain!important;';
-  });
-
-  // ── Header flex row (logo + hospital name) ──
-  const headerRows = root.querySelectorAll<HTMLElement>('[class*="flex"][class*="items-center"][class*="gap-2"]');
-  headerRows.forEach(el => {
-    if (el.querySelector('img')) {
-      el.style.cssText = 'display:flex!important;flex-direction:row!important;align-items:center!important;gap:10px!important;padding-bottom:6px!important;';
-    }
-  });
-
-  // ── Hospital name text column ──
-  root.querySelectorAll<HTMLElement>('[class*="flex-1"][class*="min-w-0"]').forEach(el => {
-    el.style.cssText = 'flex:1 1 0%!important;min-width:0!important;text-align:left!important;';
-  });
-
-  // ── PAN + INVOICE + BillNo row ── The row with justify-between
-  root.querySelectorAll<HTMLElement>('[class*="justify-between"]').forEach(el => {
-    el.style.cssText = 'display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between!important;gap:4px!important;padding:4px 0!important;';
-  });
-
-  // ── Inner PAN flex container (PAN: label + digit boxes) ──
-  root.querySelectorAll<HTMLElement>('[class*="flex"][class*="items-center"]').forEach(el => {
-    if (!el.querySelector('img') && !el.classList.contains('bill-copy') && !el.classList.contains('bill-print-container')) {
-      el.style.display = 'flex';
-      el.style.flexDirection = 'row';
-      el.style.alignItems = 'center';
-    }
-  });
-
-  // ── PAN digit boxes ──
-  root.querySelectorAll<HTMLElement>('.pan-digit-box').forEach(el => {
-    el.style.cssText = 'display:inline-flex!important;align-items:center!important;justify-content:center!important;width:17px!important;height:20px!important;border:1px solid #000!important;font-family:monospace!important;font-weight:700!important;font-size:11px!important;margin-right:1px!important;box-sizing:border-box!important;line-height:1!important;text-align:center!important;vertical-align:middle!important;background:#fff!important;';
-  });
-
-  // ── INVOICE box ──
-  root.querySelectorAll<HTMLElement>('[class*="border-2"]').forEach(el => {
-    el.style.cssText = 'display:inline-flex!important;align-items:center!important;justify-content:center!important;border:2px solid #000!important;padding:2px 10px!important;line-height:1!important;background:#fff!important;font-weight:900!important;font-size:12px!important;letter-spacing:0.05em!important;';
-  });
-
-  // ── Bill No / Date column ──
-  root.querySelectorAll<HTMLElement>('[class*="text-right"][class*="text-\\[11px\\]"]').forEach(el => {
-    el.style.cssText = 'text-align:right!important;font-size:11px!important;line-height:1.4!important;min-width:85px!important;';
-  });
-
-  // ── Table cells ──
-  root.querySelectorAll<HTMLElement>('td, th').forEach(el => {
-    el.style.verticalAlign = 'middle';
-    el.style.padding = '2px 4px';
-    el.style.lineHeight = 'normal';
-    el.style.border = '1px solid #000';
-  });
-
-  // ── Amount in words ──
-  root.querySelectorAll<HTMLElement>('[class*="space-y"]').forEach(el => {
-    el.style.marginTop = '4px';
-    el.style.marginBottom = '8px';
-  });
+  stage.appendChild(root);
+  document.body.appendChild(stage);
+  return { stage, root };
 }
 
-// Enterprise iframe-based Print Function: Isolates bill from modal overflow & prints 100% cleanly on 1 A4 Landscape page
+/** Wait until all images inside an element are decoded (logo). */
+async function waitForImages(el: HTMLElement): Promise<void> {
+  const imgs = Array.from(el.querySelectorAll('img'));
+  await Promise.all(
+    imgs.map((img) =>
+      img.complete && img.naturalWidth > 0
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            img.onload = () => resolve();
+            img.onerror = () => resolve();
+          })
+    )
+  );
+}
+
+/** Deep-clone `root` with every element's computed style inlined (class-independent). */
+function cloneWithInlinedStyles(root: HTMLElement): HTMLElement {
+  const clone = root.cloneNode(true) as HTMLElement;
+  const srcEls = [root, ...Array.from(root.querySelectorAll<HTMLElement>('*'))];
+  const dstEls = [clone, ...Array.from(clone.querySelectorAll<HTMLElement>('*'))];
+
+  srcEls.forEach((src, i) => {
+    const dst = dstEls[i];
+    if (!dst) return;
+    const cs = window.getComputedStyle(src);
+    let css = '';
+    for (const prop of INLINE_STYLE_PROPS) {
+      const value = cs.getPropertyValue(prop);
+      if (value) css += `${prop}:${value};`;
+    }
+    dst.setAttribute('style', css);
+    dst.removeAttribute('class');
+    if (dst instanceof HTMLImageElement && src instanceof HTMLImageElement) {
+      dst.src = src.currentSrc || src.src; // absolute URL for the iframe
+    }
+  });
+  return clone;
+}
+
+/** Render a style-inlined element to a canvas using the browser's native layout (SVG foreignObject). */
+async function rasterizeWithForeignObject(
+  node: HTMLElement,
+  width: number,
+  height: number,
+  scale: number
+): Promise<HTMLCanvasElement> {
+  const xhtml = new XMLSerializer().serializeToString(node);
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width * scale}" height="${height * scale}" viewBox="0 0 ${width} ${height}">` +
+    `<foreignObject x="0" y="0" width="${width}" height="${height}">${xhtml}</foreignObject></svg>`;
+  const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const i = new Image();
+    i.onload = () => resolve(i);
+    i.onerror = () => reject(new Error('SVG foreignObject image failed to load'));
+    i.src = url;
+  });
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D context unavailable');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  canvas.toDataURL('image/png'); // throws early if the canvas got tainted (→ fallback)
+  return canvas;
+}
+
+// Enterprise iframe-based Print: isolates bill from the modal & prints on 1 A4 landscape page
 export function printBillDocument(elementId: string = 'printable-bill'): boolean {
   if (typeof window === 'undefined') return false;
-  
+
   const el = document.getElementById(elementId);
   if (!el) {
     window.print();
     return false;
   }
 
-  // Remove any pre-existing print iframe
-  const existingIframe = document.getElementById('bill-print-iframe');
-  if (existingIframe) {
-    document.body.removeChild(existingIframe);
-  }
+  document.getElementById('bill-print-iframe')?.remove();
+
+  const { stage, root } = createBillStage(el);
+  const printable = cloneWithInlinedStyles(root);
+  stage.remove();
 
   const iframe = document.createElement('iframe');
   iframe.id = 'bill-print-iframe';
-  iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = '0';
+  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
   document.body.appendChild(iframe);
 
   const iframeDoc = iframe.contentWindow?.document;
@@ -190,94 +240,51 @@ export function printBillDocument(elementId: string = 'printable-bill'): boolean
     return false;
   }
 
-  // Deep-clone the DOM and apply explicit inline styles (no Tailwind needed in iframe)
-  const clone = el.cloneNode(true) as HTMLElement;
-  applyBillPrintStyles(clone);
-  const billHtml = clone.innerHTML;
-
   iframeDoc.open();
-  iframeDoc.write(`
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <title>Bill Print</title>
-        <meta charset="utf-8" />
-        <style>
-          @page { size: A4 landscape; margin: 5mm 6mm; }
-          * { box-sizing: border-box; margin: 0; padding: 0; }
-          body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            background: #ffffff;
-            color: #000000;
-            -webkit-print-color-adjust: exact;
-            print-color-adjust: exact;
-          }
-          .bill-print-container {
-            display: flex;
-            flex-direction: row;
-            justify-content: center;
-            align-items: stretch;
-            width: 100%;
-            gap: 6mm;
-            padding: 2mm 0;
-          }
-          .bill-copy {
-            width: 48.5% !important;
-            max-width: 48.5% !important;
-            border: 1px solid #000000 !important;
-            padding: 10px 14px !important;
-            background: #ffffff !important;
-            display: flex !important;
-            flex-direction: column !important;
-            justify-content: space-between !important;
-            page-break-inside: avoid;
-            break-inside: avoid;
-            font-size: 11px;
-          }
-          table { width: 100%; border-collapse: collapse; font-size: 11px; }
-          th, td { border: 1px solid #000; padding: 2px 4px; vertical-align: middle; line-height: normal; }
-          th { font-weight: 600; height: 24px; }
-          td { height: 23px; }
-          .dotted-line { border-bottom: 1px dotted #4b5563; }
-          .font-bold { font-weight: 700; }
-          .font-semibold { font-weight: 600; }
-          .italic { font-style: italic; }
-          .text-right { text-align: right; }
-          .text-center { text-align: center; }
-          .text-red-600 { color: #dc2626; }
-          .uppercase { text-transform: uppercase; }
-          .whitespace-nowrap { white-space: nowrap; }
-          .break-words { word-break: break-word; }
-        </style>
-      </head>
-      <body>
-        <div class="bill-print-container">
-          ${billHtml}
-        </div>
-      </body>
-    </html>
-  `);
+  iframeDoc.write(`<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Bill Print</title>
+    <style>
+      @page { size: A4 landscape; margin: 6mm; }
+      html, body { margin: 0; padding: 0; background: #ffffff; }
+      body {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+        display: flex;
+        justify-content: center;
+      }
+      /* ${BILL_STAGE_WIDTH}px stage → fit the printable width of A4 landscape (≈ 285mm) */
+      .bill-print-root { zoom: 1.06; break-inside: avoid; page-break-inside: avoid; }
+    </style>
+  </head>
+  <body><div class="bill-print-root">${printable.outerHTML}</div></body>
+</html>`);
   iframeDoc.close();
 
-  setTimeout(() => {
+  const doPrint = () => {
     iframe.contentWindow?.focus();
     iframe.contentWindow?.print();
-    setTimeout(() => {
-      if (document.body.contains(iframe)) {
-        document.body.removeChild(iframe);
-      }
-    }, 2000);
-  }, 350);
+    setTimeout(() => iframe.remove(), 2000);
+  };
+
+  const body = iframeDoc.body;
+  if (body) {
+    waitForImages(body).then(() => setTimeout(doPrint, 150));
+  } else {
+    setTimeout(doPrint, 400);
+  }
 
   return true;
 }
 
-
-// Client-side export bill to PDF with pixel-perfect vertical centering and high-DPI resolution
+// Client-side export of the bill to an A4 landscape PDF that matches the app preview
 export async function exportBillToPdf(
-  elementId: string = 'printable-bill', 
+  elementId: string = 'printable-bill',
   filename: string = 'hospital_bill.pdf'
 ): Promise<boolean> {
+  let stage: HTMLElement | null = null;
   try {
     const el = document.getElementById(elementId);
     if (!el) {
@@ -288,65 +295,75 @@ export async function exportBillToPdf(
     const { default: html2canvas } = await import('html2canvas');
     const { default: jsPDF } = await import('jspdf');
 
-    // Run html2canvas directly on the styled element
-    const canvas = await html2canvas(el, {
-      scale: 3, // 300 DPI sharpness
-      useCORS: true,
-      allowTaint: true,
-      backgroundColor: '#ffffff',
-      logging: false,
-      onclone: (clonedDoc, clonedElement) => {
-        // Set the outer wrapper dimensions
-        if (clonedElement) {
-          clonedElement.style.display = 'flex';
-          clonedElement.style.flexDirection = 'row';
-          clonedElement.style.justifyContent = 'center';
-          clonedElement.style.alignItems = 'stretch';
-          clonedElement.style.gap = '16px';
-          clonedElement.style.width = '1000px';
-          clonedElement.style.maxWidth = '1000px';
-        }
+    const built = createBillStage(el);
+    stage = built.stage;
+    await waitForImages(built.root);
 
-        // Apply the same inline-style normalization as the print path
-        applyBillPrintStyles(clonedElement || clonedDoc.body);
-
-        // Also ensure table cells don't sink (html2canvas baseline quirk)
-        clonedDoc.querySelectorAll<HTMLElement>('td, th').forEach(el => {
-          el.style.verticalAlign = 'top';
-          el.style.paddingTop = '2px';
-          el.style.paddingBottom = '4px';
-          el.style.lineHeight = '13px';
-        });
-      },
+    // Same class-independent, style-inlined clone that the print path uses
+    const printable = cloneWithInlinedStyles(built.root);
+    // Embed images as data URLs so the browser-native (foreignObject) renderer can draw them
+    const srcImgs = Array.from(built.root.querySelectorAll('img'));
+    Array.from(printable.querySelectorAll('img')).forEach((img, i) => {
+      const src = srcImgs[i];
+      if (!src || !src.naturalWidth) return;
+      try {
+        const c = document.createElement('canvas');
+        c.width = src.naturalWidth;
+        c.height = src.naturalHeight;
+        c.getContext('2d')?.drawImage(src, 0, 0);
+        img.src = c.toDataURL('image/png');
+      } catch {
+        /* cross-origin logo: keep original src */
+      }
     });
+    stage.replaceChildren(printable);
+
+    // Rasterise with the browser's own layout engine (SVG foreignObject), so the
+    // PDF is pixel-identical to the app/print view (no html2canvas text "sinking").
+    const width = Math.ceil(printable.offsetWidth);
+    const height = Math.ceil(printable.offsetHeight);
+    let canvas: HTMLCanvasElement;
+    try {
+      canvas = await rasterizeWithForeignObject(printable, width, height, 3);
+    } catch (err) {
+      console.warn('Native rasteriser unavailable, falling back to html2canvas', err);
+      canvas = await html2canvas(printable, {
+        scale: 3,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        logging: false,
+        windowWidth: BILL_STAGE_WIDTH + 200,
+      });
+    }
 
     const imgData = canvas.toDataURL('image/jpeg', 0.98);
 
-    // A4 Landscape: 297mm width x 210mm height
-    const pdf = new jsPDF({
-      orientation: 'landscape',
-      unit: 'mm',
-      format: 'a4',
-    });
-
+    // A4 Landscape: 297mm x 210mm
+    const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     const pdfWidth = 297;
     const pdfHeight = 210;
-    const margin = 8;
-    const availWidth = pdfWidth - (margin * 2);
-    const availHeight = pdfHeight - (margin * 2);
+    const margin = 6;
+    const availWidth = pdfWidth - margin * 2;
+    const availHeight = pdfHeight - margin * 2;
 
-    const imgWidth = availWidth;
-    const imgHeight = (canvas.height * imgWidth) / canvas.width;
-    const yPos = imgHeight < availHeight ? margin + ((availHeight - imgHeight) / 2) : margin;
+    // Fit inside the page while keeping aspect ratio (never crop the footer)
+    let imgWidth = availWidth;
+    let imgHeight = (canvas.height * imgWidth) / canvas.width;
+    if (imgHeight > availHeight) {
+      imgHeight = availHeight;
+      imgWidth = (canvas.width * imgHeight) / canvas.height;
+    }
+    const xPos = (pdfWidth - imgWidth) / 2;
+    const yPos = (pdfHeight - imgHeight) / 2;
 
-    pdf.addImage(imgData, 'JPEG', margin, yPos, imgWidth, Math.min(imgHeight, availHeight));
-    
-    // Official jsPDF save method
+    pdf.addImage(imgData, 'JPEG', xPos, yPos, imgWidth, imgHeight);
     pdf.save(filename);
     return true;
   } catch (error) {
     console.error('Failed to export PDF:', error);
     return false;
+  } finally {
+    stage?.remove();
   }
 }
 
@@ -433,7 +450,7 @@ export function SingleBillCard({ data }: { data: BillData }) {
           </div>
 
           {/* Bill No. & Date */}
-          <div className="text-right text-[11px] leading-tight min-w-[85px]">
+          <div className="text-right text-[11px] leading-tight min-w-[85px] whitespace-nowrap flex-shrink-0">
             <div className="font-semibold text-gray-900">
               Bill No.: <span className="text-red-600 font-bold">{cleanBillNo}</span>
             </div>
