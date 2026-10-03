@@ -86,6 +86,78 @@ export function formatAmountInWords(amount: number): string {
   return result + " Only";
 }
 
+// Helper: apply explicit inline styles to bill DOM clone so it renders correctly
+// regardless of whether Tailwind or any CSS framework is loaded
+function applyBillPrintStyles(root: HTMLElement): void {
+  // ── Logo container: hard-lock to 48×48 ──
+  root.querySelectorAll<HTMLElement>('.h-12, .h-12.w-12, .flex-shrink-0.relative').forEach(el => {
+    if (el.querySelector('img')) {
+      el.style.cssText = 'width:48px!important;height:48px!important;min-width:48px!important;max-width:48px!important;flex-shrink:0!important;overflow:hidden!important;position:relative!important;display:block!important;';
+    }
+  });
+
+  // ── Logo img: hard-lock to 48×48 ──
+  root.querySelectorAll<HTMLImageElement>('img').forEach(img => {
+    img.style.cssText = 'display:block!important;position:static!important;width:48px!important;height:48px!important;max-width:48px!important;max-height:48px!important;object-fit:contain!important;';
+  });
+
+  // ── Header flex row (logo + hospital name) ──
+  const headerRows = root.querySelectorAll<HTMLElement>('[class*="flex"][class*="items-center"][class*="gap-2"]');
+  headerRows.forEach(el => {
+    if (el.querySelector('img')) {
+      el.style.cssText = 'display:flex!important;flex-direction:row!important;align-items:center!important;gap:10px!important;padding-bottom:6px!important;';
+    }
+  });
+
+  // ── Hospital name text column ──
+  root.querySelectorAll<HTMLElement>('[class*="flex-1"][class*="min-w-0"]').forEach(el => {
+    el.style.cssText = 'flex:1 1 0%!important;min-width:0!important;text-align:left!important;';
+  });
+
+  // ── PAN + INVOICE + BillNo row ── The row with justify-between
+  root.querySelectorAll<HTMLElement>('[class*="justify-between"]').forEach(el => {
+    el.style.cssText = 'display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between!important;gap:4px!important;padding:4px 0!important;';
+  });
+
+  // ── Inner PAN flex container (PAN: label + digit boxes) ──
+  root.querySelectorAll<HTMLElement>('[class*="flex"][class*="items-center"]').forEach(el => {
+    if (!el.querySelector('img') && !el.classList.contains('bill-copy') && !el.classList.contains('bill-print-container')) {
+      el.style.display = 'flex';
+      el.style.flexDirection = 'row';
+      el.style.alignItems = 'center';
+    }
+  });
+
+  // ── PAN digit boxes ──
+  root.querySelectorAll<HTMLElement>('.pan-digit-box').forEach(el => {
+    el.style.cssText = 'display:inline-flex!important;align-items:center!important;justify-content:center!important;width:17px!important;height:20px!important;border:1px solid #000!important;font-family:monospace!important;font-weight:700!important;font-size:11px!important;margin-right:1px!important;box-sizing:border-box!important;line-height:1!important;text-align:center!important;vertical-align:middle!important;background:#fff!important;';
+  });
+
+  // ── INVOICE box ──
+  root.querySelectorAll<HTMLElement>('[class*="border-2"]').forEach(el => {
+    el.style.cssText = 'display:inline-flex!important;align-items:center!important;justify-content:center!important;border:2px solid #000!important;padding:2px 10px!important;line-height:1!important;background:#fff!important;font-weight:900!important;font-size:12px!important;letter-spacing:0.05em!important;';
+  });
+
+  // ── Bill No / Date column ──
+  root.querySelectorAll<HTMLElement>('[class*="text-right"][class*="text-\\[11px\\]"]').forEach(el => {
+    el.style.cssText = 'text-align:right!important;font-size:11px!important;line-height:1.4!important;min-width:85px!important;';
+  });
+
+  // ── Table cells ──
+  root.querySelectorAll<HTMLElement>('td, th').forEach(el => {
+    el.style.verticalAlign = 'middle';
+    el.style.padding = '2px 4px';
+    el.style.lineHeight = 'normal';
+    el.style.border = '1px solid #000';
+  });
+
+  // ── Amount in words ──
+  root.querySelectorAll<HTMLElement>('[class*="space-y"]').forEach(el => {
+    el.style.marginTop = '4px';
+    el.style.marginBottom = '8px';
+  });
+}
+
 // Enterprise iframe-based Print Function: Isolates bill from modal overflow & prints 100% cleanly on 1 A4 Landscape page
 export function printBillDocument(elementId: string = 'printable-bill'): boolean {
   if (typeof window === 'undefined') return false;
@@ -118,6 +190,11 @@ export function printBillDocument(elementId: string = 'printable-bill'): boolean
     return false;
   }
 
+  // Deep-clone the DOM and apply explicit inline styles (no Tailwind needed in iframe)
+  const clone = el.cloneNode(true) as HTMLElement;
+  applyBillPrintStyles(clone);
+  const billHtml = clone.innerHTML;
+
   iframeDoc.open();
   iframeDoc.write(`
     <!DOCTYPE html>
@@ -126,15 +203,8 @@ export function printBillDocument(elementId: string = 'printable-bill'): boolean
         <title>Bill Print</title>
         <meta charset="utf-8" />
         <style>
-          @page {
-            size: A4 landscape;
-            margin: 5mm 6mm;
-          }
-          * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-          }
+          @page { size: A4 landscape; margin: 5mm 6mm; }
+          * { box-sizing: border-box; margin: 0; padding: 0; }
           body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
             background: #ffffff;
@@ -142,7 +212,6 @@ export function printBillDocument(elementId: string = 'printable-bill'): boolean
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
           }
-          /* ─── Two-copy landscape container ─── */
           .bill-print-container {
             display: flex;
             flex-direction: row;
@@ -155,109 +224,35 @@ export function printBillDocument(elementId: string = 'printable-bill'): boolean
           .bill-copy {
             width: 48.5% !important;
             max-width: 48.5% !important;
-            border: 1px solid #000000;
-            padding: 10px 14px;
-            background: #ffffff;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
+            border: 1px solid #000000 !important;
+            padding: 10px 14px !important;
+            background: #ffffff !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: space-between !important;
             page-break-inside: avoid;
             break-inside: avoid;
             font-size: 11px;
           }
-          /* ─── Header: Logo + Name ─── */
-          .bill-copy .flex.items-center.gap-2\\.5 {
-            display: flex !important;
-            align-items: center !important;
-            gap: 10px !important;
-          }
-          /* ─── Logo container: hard-lock 48x48 ─── */
-          .bill-copy .h-12.w-12,
-          .bill-copy .h-12 {
-            width: 48px !important;
-            height: 48px !important;
-            min-width: 48px !important;
-            max-width: 48px !important;
-            min-height: 48px !important;
-            max-height: 48px !important;
-            flex-shrink: 0 !important;
-            overflow: hidden !important;
-            position: relative !important;
-          }
-          /* ─── The actual logo img ─── */
-          .bill-copy img {
-            display: block !important;
-            position: static !important;
-            width: 48px !important;
-            height: 48px !important;
-            max-width: 48px !important;
-            max-height: 48px !important;
-            object-fit: contain !important;
-          }
-          /* ─── PAN digit boxes ─── */
-          .pan-digit-box {
-            display: inline-flex !important;
-            align-items: center !important;
-            justify-content: center !important;
-            width: 17px !important;
-            height: 20px !important;
-            border: 1px solid #000000;
-            font-family: monospace;
-            font-weight: bold;
-            font-size: 11px;
-            margin-right: 1px;
-            box-sizing: border-box;
-            text-align: center;
-            vertical-align: middle;
-            line-height: 1 !important;
-          }
-          /* ─── INVOICE box ─── */
-          .bill-copy .border-2 {
-            display: inline-flex !important;
-            align-items: center !important;
-            justify-content: center !important;
-            padding: 2px 10px !important;
-            line-height: 1 !important;
-          }
-          /* ─── Table ─── */
-          table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 11px;
-          }
-          th {
-            border: 1px solid #000000;
-            height: 24px;
-            vertical-align: middle;
-            padding: 2px 4px;
-            line-height: normal;
-            font-weight: 600;
-          }
-          td {
-            border: 1px solid #000000;
-            height: 23px;
-            vertical-align: middle;
-            padding: 2px 4px;
-            line-height: normal;
-          }
-          .dotted-line {
-            border-bottom: 1px dotted #4b5563;
-          }
-          /* ─── Text utilities ─── */
+          table { width: 100%; border-collapse: collapse; font-size: 11px; }
+          th, td { border: 1px solid #000; padding: 2px 4px; vertical-align: middle; line-height: normal; }
+          th { font-weight: 600; height: 24px; }
+          td { height: 23px; }
+          .dotted-line { border-bottom: 1px dotted #4b5563; }
           .font-bold { font-weight: 700; }
           .font-semibold { font-weight: 600; }
-          .font-medium { font-weight: 500; }
           .italic { font-style: italic; }
           .text-right { text-align: right; }
           .text-center { text-align: center; }
-          .text-left { text-align: left; }
           .text-red-600 { color: #dc2626; }
           .uppercase { text-transform: uppercase; }
+          .whitespace-nowrap { white-space: nowrap; }
+          .break-words { word-break: break-word; }
         </style>
       </head>
       <body>
         <div class="bill-print-container">
-          ${el.innerHTML}
+          ${billHtml}
         </div>
       </body>
     </html>
@@ -301,6 +296,7 @@ export async function exportBillToPdf(
       backgroundColor: '#ffffff',
       logging: false,
       onclone: (clonedDoc, clonedElement) => {
+        // Set the outer wrapper dimensions
         if (clonedElement) {
           clonedElement.style.display = 'flex';
           clonedElement.style.flexDirection = 'row';
@@ -311,75 +307,15 @@ export async function exportBillToPdf(
           clonedElement.style.maxWidth = '1000px';
         }
 
-        // === FIX 1: Constrain logo images to exact 48x48px so they don't overflow ===
-        const logoImgs = clonedDoc.querySelectorAll('.bill-copy img');
-        logoImgs.forEach((img) => {
-          const el = img as HTMLImageElement;
-          el.style.display = 'block';
-          el.style.position = 'static';
-          el.style.width = '48px';
-          el.style.height = '48px';
-          el.style.maxWidth = '48px';
-          el.style.maxHeight = '48px';
-          el.style.objectFit = 'contain';
-        });
+        // Apply the same inline-style normalization as the print path
+        applyBillPrintStyles(clonedElement || clonedDoc.body);
 
-        // === FIX 2: Fix table cell vertical centering ===
-        const cells = clonedDoc.querySelectorAll('td, th');
-        cells.forEach((c) => {
-          const h = c as HTMLElement;
-          h.style.verticalAlign = 'top';
-          h.style.paddingTop = '2px';
-          h.style.paddingBottom = '4px';
-          h.style.lineHeight = '13px';
-        });
-
-        // === FIX 3: Fix PAN digit box text centering ===
-        const boxes = clonedDoc.querySelectorAll('.pan-digit-box');
-        boxes.forEach((b) => {
-          const h = b as HTMLElement;
-          h.style.display = 'inline-flex';
-          h.style.alignItems = 'center';
-          h.style.justifyContent = 'center';
-          h.style.width = '17px';
-          h.style.height = '20px';
-          h.style.lineHeight = '1';
-          h.style.textAlign = 'center';
-          h.style.verticalAlign = 'middle';
-          h.style.fontSize = '11px';
-        });
-
-        // === FIX 4: Fix INVOICE label box ===
-        const invoiceBoxes = clonedDoc.querySelectorAll('.bill-copy .invoice-box, .bill-copy [class*="border-2"]');
-        invoiceBoxes.forEach((box) => {
-          const h = box as HTMLElement;
-          if (h.textContent?.trim() === 'INVOICE') {
-            h.style.display = 'flex';
-            h.style.alignItems = 'center';
-            h.style.justifyContent = 'center';
-            h.style.lineHeight = '1';
-          }
-        });
-
-        // === FIX 5: Fix INVOICE span text ===
-        const allSpans = clonedDoc.querySelectorAll('.bill-copy span');
-        allSpans.forEach((span) => {
-          const h = span as HTMLElement;
-          if (h.textContent?.trim() === 'INVOICE') {
-            h.style.lineHeight = '1';
-            h.style.display = 'block';
-            h.style.textAlign = 'center';
-          }
-        });
-
-        // === FIX 6: Fix PAN label and number text ===
-        const panLabels = clonedDoc.querySelectorAll('.bill-copy span[class*="font-bold"]');
-        panLabels.forEach((span) => {
-          const h = span as HTMLElement;
-          if (h.textContent?.trim() === 'PAN:') {
-            h.style.lineHeight = '20px';
-            h.style.verticalAlign = 'middle';
-          }
+        // Also ensure table cells don't sink (html2canvas baseline quirk)
+        clonedDoc.querySelectorAll<HTMLElement>('td, th').forEach(el => {
+          el.style.verticalAlign = 'top';
+          el.style.paddingTop = '2px';
+          el.style.paddingBottom = '4px';
+          el.style.lineHeight = '13px';
         });
       },
     });
