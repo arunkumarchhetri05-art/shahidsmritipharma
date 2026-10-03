@@ -256,31 +256,75 @@ export async function exportBillToPdf(
           clonedElement.style.maxWidth = '1000px';
         }
 
-        // Fix table cell vertical centering without text sinking in html2canvas
+        // === FIX 1: Constrain logo images to exact 48x48px so they don't overflow ===
+        const logoImgs = clonedDoc.querySelectorAll('.bill-copy img');
+        logoImgs.forEach((img) => {
+          const el = img as HTMLImageElement;
+          el.style.display = 'block';
+          el.style.position = 'static';
+          el.style.width = '48px';
+          el.style.height = '48px';
+          el.style.maxWidth = '48px';
+          el.style.maxHeight = '48px';
+          el.style.objectFit = 'contain';
+        });
+
+        // === FIX 2: Fix table cell vertical centering ===
         const cells = clonedDoc.querySelectorAll('td, th');
         cells.forEach((c) => {
           const h = c as HTMLElement;
           h.style.verticalAlign = 'top';
-          h.style.paddingTop = '1px';
-          h.style.paddingBottom = '6px';
+          h.style.paddingTop = '2px';
+          h.style.paddingBottom = '4px';
           h.style.lineHeight = '13px';
         });
 
-        // Ensure PAN digit boxes are properly centered
+        // === FIX 3: Fix PAN digit box text centering ===
         const boxes = clonedDoc.querySelectorAll('.pan-digit-box');
         boxes.forEach((b) => {
           const h = b as HTMLElement;
-          h.style.display = 'inline-block';
-          h.style.lineHeight = '12px';
-          h.style.paddingTop = '2px';
+          h.style.display = 'inline-flex';
+          h.style.alignItems = 'center';
+          h.style.justifyContent = 'center';
+          h.style.width = '17px';
+          h.style.height = '20px';
+          h.style.lineHeight = '1';
           h.style.textAlign = 'center';
           h.style.verticalAlign = 'middle';
+          h.style.fontSize = '11px';
         });
 
-        // Ensure images are treated as inline-block
-        const imgs = clonedDoc.querySelectorAll('img');
-        imgs.forEach((img) => {
-          img.style.display = 'inline-block';
+        // === FIX 4: Fix INVOICE label box ===
+        const invoiceBoxes = clonedDoc.querySelectorAll('.bill-copy .invoice-box, .bill-copy [class*="border-2"]');
+        invoiceBoxes.forEach((box) => {
+          const h = box as HTMLElement;
+          if (h.textContent?.trim() === 'INVOICE') {
+            h.style.display = 'flex';
+            h.style.alignItems = 'center';
+            h.style.justifyContent = 'center';
+            h.style.lineHeight = '1';
+          }
+        });
+
+        // === FIX 5: Fix INVOICE span text ===
+        const allSpans = clonedDoc.querySelectorAll('.bill-copy span');
+        allSpans.forEach((span) => {
+          const h = span as HTMLElement;
+          if (h.textContent?.trim() === 'INVOICE') {
+            h.style.lineHeight = '1';
+            h.style.display = 'block';
+            h.style.textAlign = 'center';
+          }
+        });
+
+        // === FIX 6: Fix PAN label and number text ===
+        const panLabels = clonedDoc.querySelectorAll('.bill-copy span[class*="font-bold"]');
+        panLabels.forEach((span) => {
+          const h = span as HTMLElement;
+          if (h.textContent?.trim() === 'PAN:') {
+            h.style.lineHeight = '20px';
+            h.style.verticalAlign = 'middle';
+          }
         });
       },
     });
