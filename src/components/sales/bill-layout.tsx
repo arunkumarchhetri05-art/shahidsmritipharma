@@ -128,7 +128,7 @@ export function printBillDocument(elementId: string = 'printable-bill'): boolean
         <style>
           @page {
             size: A4 landscape;
-            margin: 4mm 6mm;
+            margin: 5mm 6mm;
           }
           * {
             box-sizing: border-box;
@@ -141,19 +141,20 @@ export function printBillDocument(elementId: string = 'printable-bill'): boolean
             color: #000000;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
-            padding: 3mm;
           }
+          /* ─── Two-copy landscape container ─── */
           .bill-print-container {
             display: flex;
             flex-direction: row;
-            justify-content: space-between;
+            justify-content: center;
             align-items: stretch;
             width: 100%;
             gap: 6mm;
+            padding: 2mm 0;
           }
           .bill-copy {
-            width: 48.8% !important;
-            max-width: 48.8% !important;
+            width: 48.5% !important;
+            max-width: 48.5% !important;
             border: 1px solid #000000;
             padding: 10px 14px;
             background: #ffffff;
@@ -162,21 +163,63 @@ export function printBillDocument(elementId: string = 'printable-bill'): boolean
             justify-content: space-between;
             page-break-inside: avoid;
             break-inside: avoid;
+            font-size: 11px;
           }
+          /* ─── Header: Logo + Name ─── */
+          .bill-copy .flex.items-center.gap-2\\.5 {
+            display: flex !important;
+            align-items: center !important;
+            gap: 10px !important;
+          }
+          /* ─── Logo container: hard-lock 48x48 ─── */
+          .bill-copy .h-12.w-12,
+          .bill-copy .h-12 {
+            width: 48px !important;
+            height: 48px !important;
+            min-width: 48px !important;
+            max-width: 48px !important;
+            min-height: 48px !important;
+            max-height: 48px !important;
+            flex-shrink: 0 !important;
+            overflow: hidden !important;
+            position: relative !important;
+          }
+          /* ─── The actual logo img ─── */
+          .bill-copy img {
+            display: block !important;
+            position: static !important;
+            width: 48px !important;
+            height: 48px !important;
+            max-width: 48px !important;
+            max-height: 48px !important;
+            object-fit: contain !important;
+          }
+          /* ─── PAN digit boxes ─── */
           .pan-digit-box {
-            width: 17px;
-            height: 20px;
-            line-height: 19px;
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            width: 17px !important;
+            height: 20px !important;
             border: 1px solid #000000;
-            display: inline-block;
-            text-align: center;
-            vertical-align: middle;
             font-family: monospace;
             font-weight: bold;
             font-size: 11px;
             margin-right: 1px;
             box-sizing: border-box;
+            text-align: center;
+            vertical-align: middle;
+            line-height: 1 !important;
           }
+          /* ─── INVOICE box ─── */
+          .bill-copy .border-2 {
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            padding: 2px 10px !important;
+            line-height: 1 !important;
+          }
+          /* ─── Table ─── */
           table {
             width: 100%;
             border-collapse: collapse;
@@ -185,20 +228,31 @@ export function printBillDocument(elementId: string = 'printable-bill'): boolean
           th {
             border: 1px solid #000000;
             height: 24px;
-            line-height: 22px;
             vertical-align: middle;
-            padding: 0 4px;
+            padding: 2px 4px;
+            line-height: normal;
+            font-weight: 600;
           }
           td {
             border: 1px solid #000000;
             height: 23px;
-            line-height: 21px;
             vertical-align: middle;
-            padding: 0 4px;
+            padding: 2px 4px;
+            line-height: normal;
           }
           .dotted-line {
             border-bottom: 1px dotted #4b5563;
           }
+          /* ─── Text utilities ─── */
+          .font-bold { font-weight: 700; }
+          .font-semibold { font-weight: 600; }
+          .font-medium { font-weight: 500; }
+          .italic { font-style: italic; }
+          .text-right { text-align: right; }
+          .text-center { text-align: center; }
+          .text-left { text-align: left; }
+          .text-red-600 { color: #dc2626; }
+          .uppercase { text-transform: uppercase; }
         </style>
       </head>
       <body>
@@ -222,6 +276,7 @@ export function printBillDocument(elementId: string = 'printable-bill'): boolean
 
   return true;
 }
+
 
 // Client-side export bill to PDF with pixel-perfect vertical centering and high-DPI resolution
 export async function exportBillToPdf(
