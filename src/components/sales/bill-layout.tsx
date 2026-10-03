@@ -141,7 +141,7 @@ export function printBillDocument(elementId: string = 'printable-bill'): boolean
             color: #000000;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
-            padding: 4mm;
+            padding: 3mm;
           }
           .bill-print-container {
             display: flex;
@@ -166,26 +166,35 @@ export function printBillDocument(elementId: string = 'printable-bill'): boolean
           .pan-digit-box {
             width: 17px;
             height: 20px;
+            line-height: 19px;
             border: 1px solid #000000;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
+            display: inline-block;
+            text-align: center;
+            vertical-align: middle;
             font-family: monospace;
             font-weight: bold;
             font-size: 11px;
             margin-right: 1px;
+            box-sizing: border-box;
           }
           table {
             width: 100%;
             border-collapse: collapse;
             font-size: 11px;
           }
-          th, td {
+          th {
             border: 1px solid #000000;
-            padding: 2px 4px;
+            height: 24px;
+            line-height: 22px;
+            vertical-align: middle;
+            padding: 0 4px;
           }
-          tr.item-row {
+          td {
+            border: 1px solid #000000;
             height: 23px;
+            line-height: 21px;
+            vertical-align: middle;
+            padding: 0 4px;
           }
           .dotted-line {
             border-bottom: 1px dotted #4b5563;
@@ -214,7 +223,7 @@ export function printBillDocument(elementId: string = 'printable-bill'): boolean
   return true;
 }
 
-// Client-side export bill to PDF utility with forced landscape layout & Blob download
+// Client-side export bill to PDF with pixel-perfect vertical centering and high-DPI resolution
 export async function exportBillToPdf(
   elementId: string = 'printable-bill', 
   filename: string = 'hospital_bill.pdf'
@@ -229,32 +238,52 @@ export async function exportBillToPdf(
     const { default: html2canvas } = await import('html2canvas');
     const { default: jsPDF } = await import('jspdf');
 
-    // Clone element to off-screen container to guarantee side-by-side landscape rendering regardless of viewport
-    const clone = el.cloneNode(true) as HTMLElement;
-    clone.style.width = '1060px';
-    clone.style.maxWidth = '1060px';
-    clone.style.display = 'flex';
-    clone.style.flexDirection = 'row';
-    clone.style.justifyContent = 'space-between';
-    clone.style.gap = '20px';
-    clone.style.padding = '12px';
-    clone.style.background = '#ffffff';
-    clone.style.position = 'fixed';
-    clone.style.left = '-9999px';
-    clone.style.top = '0';
-    clone.style.zIndex = '-9999';
-    document.body.appendChild(clone);
-
-    const canvas = await html2canvas(clone, {
-      scale: 2,
+    // Run html2canvas directly on the styled element
+    const canvas = await html2canvas(el, {
+      scale: 3, // 300 DPI sharpness
       useCORS: true,
       allowTaint: true,
       backgroundColor: '#ffffff',
       logging: false,
-      windowWidth: 1200,
-    });
+      onclone: (clonedDoc, clonedElement) => {
+        if (clonedElement) {
+          clonedElement.style.display = 'flex';
+          clonedElement.style.flexDirection = 'row';
+          clonedElement.style.justifyContent = 'center';
+          clonedElement.style.alignItems = 'stretch';
+          clonedElement.style.gap = '16px';
+          clonedElement.style.width = '1000px';
+          clonedElement.style.maxWidth = '1000px';
+        }
 
-    document.body.removeChild(clone);
+        // Fix table cell vertical centering without text sinking in html2canvas
+        const cells = clonedDoc.querySelectorAll('td, th');
+        cells.forEach((c) => {
+          const h = c as HTMLElement;
+          h.style.verticalAlign = 'top';
+          h.style.paddingTop = '1px';
+          h.style.paddingBottom = '6px';
+          h.style.lineHeight = '13px';
+        });
+
+        // Ensure PAN digit boxes are properly centered
+        const boxes = clonedDoc.querySelectorAll('.pan-digit-box');
+        boxes.forEach((b) => {
+          const h = b as HTMLElement;
+          h.style.display = 'inline-block';
+          h.style.lineHeight = '12px';
+          h.style.paddingTop = '2px';
+          h.style.textAlign = 'center';
+          h.style.verticalAlign = 'middle';
+        });
+
+        // Ensure images are treated as inline-block
+        const imgs = clonedDoc.querySelectorAll('img');
+        imgs.forEach((img) => {
+          img.style.display = 'inline-block';
+        });
+      },
+    });
 
     const imgData = canvas.toDataURL('image/jpeg', 0.98);
 
@@ -267,7 +296,7 @@ export async function exportBillToPdf(
 
     const pdfWidth = 297;
     const pdfHeight = 210;
-    const margin = 6;
+    const margin = 8;
     const availWidth = pdfWidth - (margin * 2);
     const availHeight = pdfHeight - (margin * 2);
 
@@ -277,22 +306,8 @@ export async function exportBillToPdf(
 
     pdf.addImage(imgData, 'JPEG', margin, yPos, imgWidth, Math.min(imgHeight, availHeight));
     
-    // Direct browser blob download
-    const blob = pdf.output('blob');
-    const blobUrl = URL.createObjectURL(blob);
-    const downloadAnchor = document.createElement('a');
-    downloadAnchor.href = blobUrl;
-    downloadAnchor.download = filename;
-    document.body.appendChild(downloadAnchor);
-    downloadAnchor.click();
-    
-    setTimeout(() => {
-      if (document.body.contains(downloadAnchor)) {
-        document.body.removeChild(downloadAnchor);
-      }
-      URL.revokeObjectURL(blobUrl);
-    }, 1500);
-
+    // Official jsPDF save method
+    pdf.save(filename);
     return true;
   } catch (error) {
     console.error('Failed to export PDF:', error);
@@ -353,7 +368,14 @@ export function SingleBillCard({ data }: { data: BillData }) {
               {panDigits.map((digit, i) => (
                 <span
                   key={i}
-                  className="pan-digit-box w-[16px] h-[19px] border border-black flex items-center justify-center font-mono font-bold text-[11px] mr-[1px] bg-white text-black leading-none"
+                  className="pan-digit-box border border-black font-mono font-bold text-[11px] mr-[1px] bg-white text-black inline-flex items-center justify-center"
+                  style={{
+                    width: '17px',
+                    height: '20px',
+                    lineHeight: '1',
+                    textAlign: 'center',
+                    boxSizing: 'border-box'
+                  }}
                 >
                   {digit}
                 </span>
@@ -362,7 +384,14 @@ export function SingleBillCard({ data }: { data: BillData }) {
           </div>
 
           {/* INVOICE Box */}
-          <div className="border-2 border-black px-2.5 py-0.5 bg-white text-center">
+          <div 
+            className="border-2 border-black bg-white text-center"
+            style={{
+              padding: '2px 10px',
+              lineHeight: '18px',
+              display: 'inline-block'
+            }}
+          >
             <span className="text-xs sm:text-sm font-black text-gray-900 tracking-wider">
               INVOICE
             </span>
@@ -399,20 +428,35 @@ export function SingleBillCard({ data }: { data: BillData }) {
         <div className="w-full">
           <table className="w-full border-collapse border border-black text-[11px]" style={{ tableLayout: 'fixed' }}>
             <thead>
-              <tr className="bg-gray-50/50">
-                <th className="border border-black px-1 py-0.5 text-center font-semibold text-gray-900 w-[12%]">
+              <tr className="bg-gray-50/50" style={{ height: '24px' }}>
+                <th 
+                  className="border border-black px-1 text-center font-semibold text-gray-900 w-[12%]"
+                  style={{ height: '24px', lineHeight: 'normal', verticalAlign: 'middle', padding: '2px 4px' }}
+                >
                   S.N.
                 </th>
-                <th className="border border-black px-2 py-0.5 text-left font-semibold text-gray-900 w-[46%]">
+                <th 
+                  className="border border-black px-2 text-left font-semibold text-gray-900 w-[46%]"
+                  style={{ height: '24px', lineHeight: 'normal', verticalAlign: 'middle', padding: '2px 4px' }}
+                >
                   Description
                 </th>
-                <th className="border border-black px-1 py-0.5 text-center font-semibold text-gray-900 w-[14%]">
+                <th 
+                  className="border border-black px-1 text-center font-semibold text-gray-900 w-[14%]"
+                  style={{ height: '24px', lineHeight: 'normal', verticalAlign: 'middle', padding: '2px 4px' }}
+                >
                   Quantity
                 </th>
-                <th className="border border-black px-1.5 py-0.5 text-right font-semibold text-gray-900 w-[14%]">
+                <th 
+                  className="border border-black px-1.5 text-right font-semibold text-gray-900 w-[14%]"
+                  style={{ height: '24px', lineHeight: 'normal', verticalAlign: 'middle', padding: '2px 4px' }}
+                >
                   Rate
                 </th>
-                <th className="border border-black px-1.5 py-0.5 text-right font-semibold text-gray-900 w-[14%]">
+                <th 
+                  className="border border-black px-1.5 text-right font-semibold text-gray-900 w-[14%]"
+                  style={{ height: '24px', lineHeight: 'normal', verticalAlign: 'middle', padding: '2px 4px' }}
+                >
                   Amount
                 </th>
               </tr>
@@ -425,20 +469,36 @@ export function SingleBillCard({ data }: { data: BillData }) {
                 const displayName = item.name || 'Medicine Item';
 
                 return (
-                  <tr key={idx} className="item-row h-[22px]">
-                    <td className="border border-black px-1 text-center align-middle">
+                  <tr key={idx} className="item-row" style={{ height: '24px' }}>
+                    <td 
+                      className="border border-black px-1 text-center align-middle"
+                      style={{ height: '24px', lineHeight: 'normal', verticalAlign: 'middle', padding: '2px 4px' }}
+                    >
                       {idx + 1}
                     </td>
-                    <td className="border border-black px-1.5 align-middle truncate font-medium text-gray-900" title={displayName}>
+                    <td 
+                      className="border border-black px-2 align-middle truncate font-medium text-gray-900"
+                      style={{ height: '24px', lineHeight: 'normal', verticalAlign: 'middle', padding: '2px 4px' }}
+                      title={displayName}
+                    >
                       {displayName}
                     </td>
-                    <td className="border border-black px-1 text-center align-middle font-mono">
+                    <td 
+                      className="border border-black px-1 text-center align-middle font-mono"
+                      style={{ height: '24px', lineHeight: 'normal', verticalAlign: 'middle', padding: '2px 4px' }}
+                    >
                       {qty}
                     </td>
-                    <td className="border border-black px-1.5 text-right align-middle font-mono">
+                    <td 
+                      className="border border-black px-1.5 text-right align-middle font-mono"
+                      style={{ height: '24px', lineHeight: 'normal', verticalAlign: 'middle', padding: '2px 4px' }}
+                    >
                       {price.toFixed(2)}
                     </td>
-                    <td className="border border-black px-1.5 text-right align-middle font-mono font-semibold">
+                    <td 
+                      className="border border-black px-1.5 text-right align-middle font-mono font-semibold"
+                      style={{ height: '24px', lineHeight: 'normal', verticalAlign: 'middle', padding: '2px 4px' }}
+                    >
                       {lineAmount.toFixed(2)}
                     </td>
                   </tr>
@@ -447,21 +507,28 @@ export function SingleBillCard({ data }: { data: BillData }) {
 
               {/* Pad with empty rows to exactly 10 rows minimum */}
               {Array.from({ length: emptyRowsCount }).map((_, i) => (
-                <tr key={`empty-${i}`} className="item-row h-[22px]">
-                  <td className="border border-black"></td>
-                  <td className="border border-black"></td>
-                  <td className="border border-black"></td>
-                  <td className="border border-black"></td>
-                  <td className="border border-black"></td>
+                <tr key={`empty-${i}`} className="item-row" style={{ height: '24px' }}>
+                  <td className="border border-black" style={{ height: '24px' }}></td>
+                  <td className="border border-black" style={{ height: '24px' }}></td>
+                  <td className="border border-black" style={{ height: '24px' }}></td>
+                  <td className="border border-black" style={{ height: '24px' }}></td>
+                  <td className="border border-black" style={{ height: '24px' }}></td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
-              <tr className="h-[22px] bg-gray-50/30">
-                <td colSpan={4} className="border border-black px-2 py-0.5 text-right font-bold text-gray-900">
+              <tr className="bg-gray-50/30" style={{ height: '24px' }}>
+                <td 
+                  colSpan={4} 
+                  className="border border-black px-2 text-right font-bold text-gray-900"
+                  style={{ height: '24px', lineHeight: 'normal', verticalAlign: 'middle', padding: '2px 4px' }}
+                >
                   Total
                 </td>
-                <td className="border border-black px-1.5 py-0.5 text-right font-bold text-gray-900 font-mono">
+                <td 
+                  className="border border-black px-1.5 text-right font-bold text-gray-900 font-mono"
+                  style={{ height: '24px', lineHeight: 'normal', verticalAlign: 'middle', padding: '2px 4px' }}
+                >
                   {Number(data.total || 0).toFixed(2)}
                 </td>
               </tr>
@@ -470,23 +537,22 @@ export function SingleBillCard({ data }: { data: BillData }) {
         </div>
 
         {/* Amount in words: Auto-fit 2 to 3 lines with authentic dotted underlines */}
-        <div className="mt-2 text-xs space-y-0.5">
-          <div className="leading-[1.6]">
+        <div className="mt-2 text-xs" style={{ minHeight: '36px' }}>
+          <div style={{ lineHeight: '1.6', display: 'flex', alignItems: 'baseline', flexWrap: 'wrap' }}>
             <span className="font-semibold text-gray-800 mr-1.5 whitespace-nowrap text-[11px]">Amount in words:</span>
             <span 
-              className="font-medium italic text-gray-950 text-[11px]"
+              className="font-medium italic text-gray-950 text-[11px] border-b border-dotted border-gray-700 flex-1 min-w-[140px]"
               style={{
-                textDecoration: 'underline dotted #4b5563',
-                textUnderlineOffset: '4px',
+                lineHeight: '1.6',
                 wordBreak: 'break-word',
-                lineHeight: '1.6'
+                paddingBottom: '1px'
               }}
             >
               {amountInWords}
             </span>
           </div>
           {/* Continuation dotted underline line */}
-          <div className="dotted-line border-b border-dotted border-gray-600 w-full h-1 mt-0.5"></div>
+          <div className="border-b border-dotted border-gray-600 w-full mt-1" style={{ height: '1px' }}></div>
         </div>
       </div>
 
