@@ -43,13 +43,16 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     'Chronic / Regular Care',
     'Wholesale Buyer'
   ]);
-  const [loading, setLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Load all data
-  const loadData = async () => {
+  const loadData = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent && initialLoading) {
+        setLoading(true);
+      }
       const [medicines, salesData, companyData] = await Promise.all([
         api.getMedicines().catch(() => []),
         api.getSales().catch(() => []),
@@ -65,6 +68,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       console.error('Error loading data:', err);
       setError(err instanceof Error ? err.message : 'Failed to load data');
     } finally {
+      setInitialLoading(false);
       setLoading(false);
     }
   };
@@ -197,8 +201,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     addPatientType: handleAddPatientType
   };
 
-  // Show loading state
-  if (loading) {
+  // Show loading state on initial app boot only
+  if (initialLoading) {
     return <div className="flex items-center justify-center h-screen">Loading...</div>;
   }
 
@@ -211,7 +215,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           <p className="text-red-300">{error}</p>
           <button 
             className="mt-4 px-4 py-2 bg-blue-500 text-white rounded"
-            onClick={loadData}
+            onClick={() => loadData()}
           >
             Retry
           </button>

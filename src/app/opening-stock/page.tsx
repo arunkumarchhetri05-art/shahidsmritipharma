@@ -622,10 +622,11 @@ export default function OpeningStockPage() {
       <SavedOpeningStockGrid
         refreshKey={savedRefreshKey}
         currency={companyInfo?.currency || 'Rs'}
+        companyInfo={companyInfo}
         showBatch={verticalConfig.requiresBatchTracking}
         showExpiry={verticalConfig.requiresExpiryTracking}
         onChanged={() => {
-          // debounce the app-wide refresh so rapid cell edits stay snappy
+          // debounce the app-wide background refresh so rapid cell edits stay snappy
           if (refreshTimer.current) clearTimeout(refreshTimer.current);
           refreshTimer.current = setTimeout(() => refreshData?.(), 1500);
         }}
