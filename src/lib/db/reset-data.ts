@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 import { pool } from '@/lib/db';
 import type { PoolClient } from 'pg';
 
@@ -140,13 +141,19 @@ async function createPreResetBackup(
   tablesToBackup: string[]
 ): Promise<{ backupDir: string; files: string[] }> {
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const backupDir = path.join(process.cwd(), 'backups', `pre-reset-${timestamp}`);
+  let backupDir = path.join(process.cwd(), 'backups', `pre-reset-${timestamp}`);
 
-  // Create directory
+  // Create directory (try cwd/backups first, fallback to os.tmpdir() for serverless /var/task)
   try {
     fs.mkdirSync(backupDir, { recursive: true });
-  } catch (err: any) {
-    throw new Error(`CRITICAL: Failed to create pre-reset backup directory at ${backupDir}: ${err.message}`);
+    fs.accessSync(backupDir, fs.constants.W_OK);
+  } catch {
+    backupDir = path.join(os.tmpdir(), 'backups', `pre-reset-${timestamp}`);
+    try {
+      fs.mkdirSync(backupDir, { recursive: true });
+    } catch (err: any) {
+      throw new Error(`CRITICAL: Failed to create pre-reset backup directory: ${err.message}`);
+    }
   }
 
   const generatedFiles: string[] = [];

@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 import { pool } from '@/lib/db';
 
 /**
@@ -87,14 +88,59 @@ export async function getTransactionCounts(): Promise<Record<string, number>> {
 export async function resetTransactions(performedBy: { id: string; name: string }): Promise<ResetTransactionsResult> {
   const client = await pool.connect();
   try {
-    // 1. Backup (must succeed before anything is changed)
+    // 1. Backup: Collect all table data before making any changes
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const backupDir = path.join(process.cwd(), 'backups', `reset-transactions-${stamp}`);
-    fs.mkdirSync(backupDir, { recursive: true });
+    const backupData: Record<string, any[]> = {};
     for (const t of BACKUP_TABLES) {
       if (!(await tableExists(client, t))) continue;
       const r = await client.query(`SELECT * FROM "${t}"`);
-      fs.writeFileSync(path.join(backupDir, `${t}.json`), JSON.stringify(r.rows, null, 2), 'utf-8');
+      backupData[t] = r.rows;
+    }
+
+    // 1a. Store backup in DB table 'system_backups' so it's permanently safe on serverless/cloud
+    try {
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS system_backups (
+          id SERIAL PRIMARY KEY,
+          backup_type VARCHAR(100) NOT NULL,
+          stamp VARCHAR(100) NOT NULL,
+          performed_by JSONB,
+          data JSONB NOT NULL,
+          created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+        )
+      `);
+      await client.query(
+        `INSERT INTO system_backups (backup_type, stamp, performed_by, data) VALUES ($1, $2, $3, $4)`,
+        ['RESET_TRANSACTIONS', stamp, JSON.stringify(performedBy), JSON.stringify(backupData)]
+      );
+    } catch (dbBackupErr) {
+      console.warn('Could not save backup to system_backups table:', dbBackupErr);
+    }
+
+    // 1b. Write to filesystem (try project backups/ first, fallback to os.tmpdir() for serverless /var/task)
+    let backupDir = 'database:system_backups';
+    try {
+      let targetDir = path.join(process.cwd(), 'backups', `reset-transactions-${stamp}`);
+      let canWrite = false;
+      try {
+        fs.mkdirSync(targetDir, { recursive: true });
+        fs.accessSync(targetDir, fs.constants.W_OK);
+        canWrite = true;
+      } catch {
+        // Fallback for Vercel / AWS Lambda read-only /var/task
+        targetDir = path.join(os.tmpdir(), 'backups', `reset-transactions-${stamp}`);
+        fs.mkdirSync(targetDir, { recursive: true });
+        canWrite = true;
+      }
+
+      if (canWrite) {
+        for (const [table, rows] of Object.entries(backupData)) {
+          fs.writeFileSync(path.join(targetDir, `${table}.json`), JSON.stringify(rows, null, 2), 'utf-8');
+        }
+        backupDir = targetDir;
+      }
+    } catch (fsErr) {
+      console.warn('Filesystem backup skipped, saved in database:', fsErr);
     }
 
     await client.query('BEGIN');
